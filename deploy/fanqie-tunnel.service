@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloudflare quick tunnel for fanqie bridge
+After=fanqie-bridge.service
+Wants=fanqie-bridge.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ohbit/WorkSpace/fanqie-dl
+ExecStart=/bin/bash /home/ohbit/WorkSpace/fanqie-dl/tunnel.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

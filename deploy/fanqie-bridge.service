@@ -1,0 +1,15 @@
+[Unit]
+Description=Fanqie novel bridge for Legado (localhost:8787)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ohbit/WorkSpace/fanqie-dl
+Environment=FANQIE_REG_IP=98.96.242.53
+EnvironmentFile=/home/ohbit/WorkSpace/fanqie-dl/.bridge-env
+ExecStart=/usr/bin/python3 /home/ohbit/WorkSpace/fanqie-dl/server.py --port 8787
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

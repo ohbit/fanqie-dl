@@ -49,6 +49,26 @@ core.QUIET = True  # 关掉核心里的调试输出，避免刷屏
 
 SOURCE_TEMPLATE = os.path.join(HERE, "legado", "fanqie.json")
 
+# 访问口令：外网暴露（隧道 / 端口映射）时务必设置，否则等于给全网开了免费代理。
+# 传法一（推荐，书源用这个）：请求头  X-FQ-Token: <TOKEN>
+#   阅读的书源会把以 "/" 开头的地址解析到域名根，路径前缀会被丢掉，所以书源统一走请求头。
+# 传法二：路径前缀 /t/<TOKEN>/search?query=…   —— 浏览器手测/导入书源时方便
+# 传法三：?token=<TOKEN>
+TOKEN = os.environ.get("FANQIE_TOKEN", "").strip()
+
+
+def header_token(headers):
+    h = (headers.get("X-FQ-Token") or headers.get("x-fq-token") or "").strip()
+    if not h:
+        auth = (headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            h = auth[7:].strip()
+    return h
+
+
+def hdr_ok(headers):
+    return bool(TOKEN) and header_token(headers) == TOKEN
+
 # ---------------------------------------------------------------- 全局状态
 
 POOL = core.DevicePool()
@@ -392,7 +412,19 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         q = parse_qs(parsed.query, keep_blank_values=True)
-        base = base_of(self)
+        bare = base_of(self)          # 不带口令前缀的网关地址
+        base = bare
+        via_prefix = False
+
+        if TOKEN:
+            pref = "/t/" + TOKEN
+            if path == pref or path.startswith(pref + "/"):
+                via_prefix = True
+                path = path[len(pref):] or "/"
+            elif q.get("token", [""])[0] != TOKEN and not hdr_ok(self.headers):
+                return self._json({"code": 401, "message": "unauthorized"}, 401)
+            if via_prefix:
+                base = bare + pref     # 内链（目录/正文绝对地址）带上口令，省得再配 header
 
         try:
             if path == "/":
@@ -412,10 +444,14 @@ class Handler(BaseHTTPRequestHandler):
                     "uptime": int(time.time() - START_TS), "stats": STATS})
 
             if path == "/source.json":
-                tpl = read_source_template().replace("__SERVER__", base)
+                # 书源里的地址一律用不带前缀的裸地址 + 请求头口令，
+                # 否则阅读把 "/search" 解析到域名根，前缀就丢了。
+                tpl = read_source_template().replace("__SERVER__", bare)
                 obj = json.loads(tpl)
                 for s in obj:
-                    s["bookSourceUrl"] = base
+                    s["bookSourceUrl"] = bare
+                    if TOKEN:
+                        s["header"] = "X-FQ-Token: " + TOKEN
                 return self._json(obj)
 
             if path == "/search":
@@ -453,14 +489,20 @@ def main():
     ap.add_argument("--reg-ip", default=os.environ.get("FANQIE_REG_IP", ""),
                     help="手动指定设备注册域名的 IP（默认自动 DoH 解析）")
     ap.add_argument("--no-warmup", action="store_true", help="不预先注册设备")
+    ap.add_argument("--token", default="", help="访问口令，等价于环境变量 FANQIE_TOKEN")
     args = ap.parse_args()
+
+    global TOKEN
+    if args.token.strip():
+        TOKEN = args.token.strip()
 
     if args.reg_ip:
         pin_register_host(args.reg_ip)
     elif not os.environ.get("FANQIE_NO_DNS_PIN"):
         pin_register_host()
 
-    print(f"[网关] http://{args.host}:{args.port}  （书源导入地址：http://<本机IP>:{args.port}/source.json）")
+    pref = "/t/" + TOKEN if TOKEN else ""
+    print(f"[网关] http://{args.host}:{args.port}  （书源网络导入地址：http://<本机IP>:{args.port}{pref}/source.json）")
     if not args.no_warmup:
         threading.Thread(target=warmup, daemon=True).start()
 
