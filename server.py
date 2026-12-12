@@ -322,6 +322,49 @@ def do_content(book_id, item_id):
     return {"code": 0, "title": title, "content": text}
 
 
+def smoke(base):
+    """自检：跑一遍 搜索→详情→目录→正文，逐步报告状态与耗时。
+
+    手机浏览器直接打开 /check 就能看到，用来区分「服务端/网络问题」和「书源配错」。
+    """
+    out = {"ok": False, "steps": [], "sample": {}}
+
+    def step(name, fn):
+        t0 = time.time()
+        try:
+            d = fn()
+            out["steps"].append({"step": name, "ok": True, "ms": int((time.time() - t0) * 1000)})
+            return d
+        except Exception as e:
+            out["steps"].append({"step": name, "ok": False,
+                                 "ms": int((time.time() - t0) * 1000),
+                                 "error": f"{type(e).__name__}: {e}"[:240]})
+            raise
+
+    try:
+        d = step("search", lambda: do_search("凡人修仙传", base))
+        books = ((d or {}).get("data") or {}).get("books") or []
+        if not books:
+            raise RuntimeError("搜索返回 0 本书")
+        bid = books[0]["book_id"]
+        step("book", lambda: do_book(bid, base))
+        toc = step("toc", lambda: do_toc(bid, base))
+        chs = (toc or {}).get("chapters") or []
+        if not chs:
+            raise RuntimeError("目录为空")
+        c = step("content", lambda: do_content(bid, chs[0]["item_id"]))
+        text = (c or {}).get("content") or ""
+        out["ok"] = bool(text)
+        out["sample"] = {"book": books[0].get("name"), "book_id": bid,
+                         "chapters": len(chs), "chars": len(text),
+                         "preview": text[:60].replace("\n", " ") if text else ""}
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {e}"[:300]
+    out["devices"] = len(getattr(POOL, "devices", []) or [])
+    out["stats"] = dict(STATS)
+    return out
+
+
 # ---------------------------------------------------------------- HTTP
 
 INDEX_HTML = """<!doctype html><meta charset="utf-8">
@@ -472,6 +515,9 @@ class Handler(BaseHTTPRequestHandler):
                         s["searchUrl"] = bare + pref + "/search?query={{key}}"
                         s["header"] = "X-FQ-Token: " + TOKEN
                 return self._json(obj)
+
+            if path == "/check":
+                return self._json(smoke(base))
 
             if path == "/search":
                 STATS["search"] += 1
