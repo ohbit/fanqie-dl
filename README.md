@@ -38,6 +38,8 @@
 - `gui.py` — tkinter 壳，只调 core 的公开函数（`get_directory` / `do_download` /
   `DevicePool`），不重复实现协议。
 - `launcher.py` — 统一入口；把运行时目录从 PyInstaller 临时解包目录迁到用户数据目录。
+- `server.py` — 给「阅读」(Legado) 用的自建网关：搜索 / 详情 / 目录 / 正文四个 HTTP 接口，
+  详见 [`legado/README.md`](legado/README.md)。
 - `.github/workflows/build.yml` — 自检 + 三平台矩阵 + tag 触发发布。
 
 运行时数据（设备池 `devices.json`、设置、断点 `store/*.jsonl`）：
@@ -45,6 +47,19 @@
 - Windows `%APPDATA%\FanqieDL`
 - macOS `~/Library/Application Support/FanqieDL`
 - Linux `~/.local/share/FanqieDL`
+
+## 在「阅读」(Legado) 里看番茄
+
+Legado（开源阅读）的书源允许把所有请求指向自己的服务器，所以这里多了一个网关：
+签名、设备注册、正文解密全在网关侧，App 只当阅读器（书架、进度、翻页、TTS 都能用）。
+
+```bash
+python3 server.py --port 8770
+# 手机端：阅读 → 书源管理 → 网络导入 → http://<网关IP>:8770/source.json
+```
+
+书源与详细步骤见 [`legado/README.md`](legado/README.md)。上游再改签名时只需更新网关，
+书源不用重装。
 
 ## 已知限制
 

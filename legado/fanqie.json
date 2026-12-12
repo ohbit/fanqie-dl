@@ -1,0 +1,54 @@
+[
+  {
+    "bookSourceName": "番茄小说（自建网关）",
+    "bookSourceGroup": "番茄",
+    "bookSourceType": 0,
+    "bookSourceUrl": "__SERVER__",
+    "bookSourceComment": "番茄搜索/详情/目录/正文全部由本机 legado_server.py 提供，签名与设备注册在网关侧完成。\n\n导入方式：书源管理 → 网络导入 → http://<网关IP>:8770/source.json\n网关挂了或换地址时，只需改本源的「书源地址」或重新导入。",
+    "enabled": true,
+    "enabledExplore": false,
+    "enabledCookieJar": false,
+    "customOrder": -10000,
+    "weight": 0,
+    "searchUrl": "/search?query={{key}}",
+    "header": "",
+    "loginUrl": "",
+    "ruleSearch": {
+      "bookList": "$.data.books[*]",
+      "name": "$.name",
+      "author": "$.author",
+      "bookUrl": "$.url",
+      "coverUrl": "$.coverUrl",
+      "intro": "$.intro",
+      "kind": "$.kind",
+      "lastChapter": "$.lastChapter",
+      "wordCount": "$.wordCount",
+      "checkKeyWord": "斗破苍穹"
+    },
+    "ruleBookInfo": {
+      "name": "$.name",
+      "author": "$.author",
+      "coverUrl": "$.coverUrl",
+      "intro": "$.intro",
+      "kind": "$.kind",
+      "lastChapter": "$.lastChapter",
+      "wordCount": "$.wordCount",
+      "tocUrl": "$.tocUrl"
+    },
+    "ruleToc": {
+      "chapterList": "$.chapters[*]",
+      "chapterName": "$.name",
+      "chapterUrl": "$.url",
+      "updateTime": "",
+      "isVip": "",
+      "isVolume": ""
+    },
+    "ruleContent": {
+      "content": "$.content",
+      "replaceRegex": "##^\\s*$\\n|.*本章未完，请翻页.*|.*请记住本书首发域名.*|.*最新章节！$",
+      "sourceRegex": ""
+    },
+    "lastUpdateTime": 0,
+    "respondTime": 180000
+  }
+]

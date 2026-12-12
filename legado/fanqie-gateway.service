@@ -1,0 +1,14 @@
+[Unit]
+Description=Fanqie novel gateway for Legado (阅读) 番茄小说网关
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ohbit/WorkSpace/fanqie-dl/repo
+ExecStart=/usr/bin/python3 /home/ohbit/WorkSpace/fanqie-dl/repo/server.py --host 0.0.0.0 --port 8770
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
