@@ -1,0 +1,11 @@
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+store/
+devices.json
+profile.json
+settings.json
+run.lock
+out/
