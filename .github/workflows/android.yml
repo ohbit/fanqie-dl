@@ -86,9 +86,21 @@ jobs:
         run: |
           set -o pipefail
           export PATH="$HOME/.local/bin:$PATH"
-          yes 2>/dev/null | buildozer -v android debug 2>&1 | tee /tmp/buildozer.log | tail -60
+          yes 2>/dev/null | buildozer -v android debug 2>&1 | tee buildozer.log
           echo "buildozer exit=$?"
           ls -lh bin/ || true
+
+      - name: Dump buildozer log tail
+        if: always()
+        working-directory: android
+        run: tail -120 buildozer.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: buildozer-log
+          path: android/buildozer.log
+          if-no-files-found: ignore
 
       - name: Verify apk
         run: |
