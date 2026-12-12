@@ -161,7 +161,14 @@ def base_of(handler):
     host = handler.headers.get("X-Forwarded-Host") or handler.headers.get("Host") or ""
     if not host:
         host = f"{handler.server.server_address[0]}:{handler.server.server_address[1]}"
-    scheme = handler.headers.get("X-Forwarded-Proto") or "http"
+    scheme = handler.headers.get("X-Forwarded-Proto") or ""
+    if not scheme:
+        # 阅读/部分客户端不带 X-Forwarded-Proto，公网域名默认按 https 生成内链，
+        # 否则拿到 http://xxx.trycloudflare.com 会被 CF 301，书源跟不了跳转。
+        h = host.rsplit(":", 1)[0] if ":" in host and not host.endswith("]") else host
+        private = (h.startswith(("127.", "10.", "192.168.", "localhost", "172.16.", "172.17.",
+                                 "172.18.", "172.19.", "172.2", "172.30.", "172.31.")))
+        scheme = "http" if private else "https"
     return f"{scheme}://{host}"
 
 
@@ -414,17 +421,24 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(parsed.query, keep_blank_values=True)
         bare = base_of(self)          # 不带口令前缀的网关地址
         base = bare
-        via_prefix = False
 
         if TOKEN:
             pref = "/t/" + TOKEN
             if path == pref or path.startswith(pref + "/"):
-                via_prefix = True
                 path = path[len(pref):] or "/"
             elif q.get("token", [""])[0] != TOKEN and not hdr_ok(self.headers):
-                return self._json({"code": 401, "message": "unauthorized"}, 401)
-            if via_prefix:
-                base = bare + pref     # 内链（目录/正文绝对地址）带上口令，省得再配 header
+                # 留痕：客户端到底发了哪些头，方便判断是不是书源 header 没透传
+                keys = [k for k in self.headers.keys()
+                        if k.lower() not in ("host", "connection", "accept", "accept-encoding",
+                                             "user-agent", "cache-control", "pragma")]
+                info = f"[401] {self.path[:70]} src={self.client_address[0]} hdr={keys}"
+                print(info, file=sys.stderr, flush=True)
+                return self._json({
+                    "code": 401,
+                    "message": "unauthorized：缺少口令。请重新导入 /t/<口令>/source.json",
+                }, 401)
+            # 内链（目录/正文的绝对地址）一律带口令：阅读不带 header 也能走通
+            base = bare + pref
 
         try:
             if path == "/":
@@ -444,13 +458,18 @@ class Handler(BaseHTTPRequestHandler):
                     "uptime": int(time.time() - START_TS), "stats": STATS})
 
             if path == "/source.json":
-                # 书源里的地址一律用不带前缀的裸地址 + 请求头口令，
-                # 否则阅读把 "/search" 解析到域名根，前缀就丢了。
+                # 阅读会把 "/search" 这类以 "/" 开头的规则地址解析到域名根（前缀丢失），
+                # 而 header 字段在部分版本上不生效 —— 所以 searchUrl 直接写成带口令的绝对地址，
+                # 内链（bookUrl/tocUrl/章节 url）由 base 生成时也已带口令。header 仅作兼容保留。
                 tpl = read_source_template().replace("__SERVER__", bare)
                 obj = json.loads(tpl)
+                # 强制用 bare+口令前缀，不管用户是从 /t/<TOKEN>/source.json 还是裸 /source.json 导入，
+                # 拿到的 searchUrl 都带口令 —— 这样彻底不依赖客户端是否透传 header。
+                pref = ("/t/" + TOKEN) if TOKEN else ""
                 for s in obj:
                     s["bookSourceUrl"] = bare
-                    if TOKEN:
+                    if pref:
+                        s["searchUrl"] = bare + pref + "/search?query={{key}}"
                         s["header"] = "X-FQ-Token: " + TOKEN
                 return self._json(obj)
 
