@@ -69,15 +69,15 @@ jobs:
           path: |
             ~/.buildozer
             ~/.cache/pip
-          key: buildozer-${{ runner.os }}-${{ hashFiles('android/buildozer.spec') }}
+          key: buildozer-sdk-${{ runner.os }}-v1
           restore-keys: buildozer-${{ runner.os }}-
 
       - name: Cache buildozer local
         uses: actions/cache@v4
         with:
           path: android/.buildozer
-          key: buildozer-local-${{ runner.os }}-${{ hashFiles('android/buildozer.spec') }}-${{ github.run_id }}
-          restore-keys: buildozer-local-${{ runner.os }}-${{ hashFiles('android/buildozer.spec') }}-
+          key: buildozer-local-${{ runner.os }}-v1-${{ github.run_id }}
+          restore-keys: buildozer-local-${{ runner.os }}-v1-
 
       - name: buildozer android debug
         working-directory: android
@@ -86,7 +86,7 @@ jobs:
         run: |
           set -o pipefail
           export PATH="$HOME/.local/bin:$PATH"
-          yes 2>/dev/null | buildozer -v android debug 2>&1 | tee buildozer.log
+          buildozer -v android debug 2>&1 | tee buildozer.log
           echo "buildozer exit=$?"
           ls -lh bin/ || true
 
