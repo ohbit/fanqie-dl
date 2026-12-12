@@ -5,7 +5,7 @@
 在书源的 Rhino JS 里手写这套签名不现实，所以走「本地网关」：
 
 ```
-阅读 App ──HTTP──> server.py（电脑 / Termux）
+阅读 App ──HTTP──> server.py（旁路由 / 电脑 / 手机 Termux）
                       └─ 设备池 + 5 签名 + 正文解密 ──> 番茄接口
 ```
 
@@ -13,7 +13,42 @@
 
 ---
 
-## 1. 起网关
+## 0. 跑在哪（先选这个）
+
+| 跑在哪 | 24h 在线 | 外网 | 适合 |
+|---|---|---|---|
+| **旁路由 / 软路由（Docker）** | ✓ 本来就常开 | 隧道一起跑，断电除外 | **推荐**，全屋设备共用一份 |
+| 手机 Termux | ✗ 杀后台/省电就断 | 不需要（同机即本地） | 只想这台手机能看 |
+| 电脑 systemd | ✗ 关机就断 | 需要额外隧道 | 临时/调试 |
+| NAS / 树莓派 / 旧笔记本 | ✓ | 同上 | 有闲置设备 |
+| 旧手机常开当服务器 | ✓（插电） | 同上 | 不想动路由器 |
+
+### 0.1 旁路由 Docker（当前这套就是这么跑的）
+
+网关是 iStoreOS 24.10.8（aarch64，2G 内存，Docker 27.3.1），直接用官方
+`python:3.12-alpine` 跑，不污染系统、不吃 opkg 空间：
+
+```bash
+# 电脑上，一条命令：传代码 + 装/重启容器 + 打印导入地址
+./deploy/gateway-sync.sh              # 只重启网关容器，隧道地址不变
+./deploy/gateway-sync.sh --tunnel     # 连隧道一起重启（会换公网域名）
+./deploy/gateway-sync.sh --url        # 只看当前公网地址
+```
+
+实测：网关 aarch64 上搜索 1.5s、取一章正文 2.5s，容器常驻内存约 60MB。
+
+容器只用两个：
+
+| 容器 | 作用 |
+|---|---|
+| `fanqie-gateway` | `python3 server.py --port 8787`，宿主 8787 直连 |
+| `fanqie-tunnel` | `cloudflared tunnel --protocol http2 --url 127.0.0.1:8787`（host 网络，才能命中网关 passwall2 里给 CF 网段开的 bypass） |
+
+> 网关重启 / 升级后两个容器会自己起来（`--restart=always`）；只有隧道容器重启才会换域名。
+
+---
+
+## 1. 起网关（电脑 / 手机）
 
 电脑（systemd 用户服务，开机自启）：
 
@@ -81,14 +116,19 @@ cat .bridge-url        # 例：https://xxx.trycloudflare.com/t/amf679wowir4o566q
 
 ### 4.1 Cloudflare 快速隧道（现在用的，零成本）
 
+当前跑在**旁路由的 Docker 容器**里，所以电脑关机也照常在线：
+
 ```bash
-cloudflared tunnel --url http://127.0.0.1:8787 --protocol http2
+docker run -d --name fanqie-tunnel --restart=always --network host \
+  cloudflare/cloudflared:latest tunnel --no-autoupdate --protocol http2 \
+  --url http://127.0.0.1:8787
+docker logs fanqie-tunnel 2>&1 | grep trycloudflare     # 取当前域名
 ```
 
 - 不用账号、不用域名，20 秒给出 `https://<随机名>.trycloudflare.com`。
 - **地址每次重启都变**：变了在阅读里重新网络导入一次 `/source.json` 即可（书源地址是自动填的）。
-- 本机出口被代理劫持时 QUIC 会不稳，务必加 `--protocol http2`（走 TCP 443）。
-- 服务化：`fanqie-tunnel.service`（`Restart=always`），日志 `/tmp/cf-tunnel.log`。
+- 出口被代理劫持时 QUIC 会不稳，务必加 `--protocol http2`（走 TCP 443）。
+- 若在电脑上跑，则用 `fanqie-tunnel.service`（`Restart=always`），日志 `/tmp/cf-tunnel.log`。
 
 ### 4.2 换成固定域名（有域名就走这条，10 分钟）
 
@@ -123,8 +163,8 @@ cloudflared tunnel run fanqie                  # 或写成 systemd 服务
 
 | 方案 | 成本 | 地址稳定 | 暴露面 | 适合 |
 |---|---|---|---|---|
-| 快速隧道（现用） | 0 | ✗ 重启变 | 随机域名，有口令 | 先用着 |
-| 命名隧道 | 0（需域名） | ✓ | 固定域名 + 可选 Access | 有域名 |
+| 旁路由 Docker + 快速隧道（**现用**） | 0 | ✗ 隧道重启才变 | 随机域名，有口令 | 全屋常在线 |
+| 旁路由 + 命名隧道 | 0（需域名） | ✓ | 固定域名 + 可选 Access | 有域名，最省心 |
 | Tailscale | 0 | ✓ | 不暴露公网 | 只自己用 |
 | VPS | ~$25/年 | ✓ | 公网 IP | 想一劳永逸 |
 
