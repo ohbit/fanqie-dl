@@ -56,8 +56,13 @@ import fanqie_all as core                                   # noqa: E402
 core.FRESH_ON_EACH_RUN = False
 core.FRESH_COUNT = 3
 
-CJK_FONT = os.path.join(APP_DIR, "assets", "NotoSansSC-Regular.otf")
-if os.path.exists(CJK_FONT):
+CJK_FONT = None
+for _name in ("NotoSansSC-Regular.otf", "NotoSansSC-Regular.ttc", "wqy-microhei.ttc"):
+    _p = os.path.join(APP_DIR, "assets", _name)
+    if os.path.exists(_p):
+        CJK_FONT = _p
+        break
+if CJK_FONT:
     LabelBase.register(name="Roboto",
                        fn_regular=CJK_FONT,
                        fn_bold=CJK_FONT)

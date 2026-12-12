@@ -41,18 +41,24 @@ jobs:
 
       - name: Stage sources
         run: |
+          set -euo pipefail
           cp fanqie_all.py android/fanqie_all.py
           mkdir -p android/assets
-          # Kivy 默认字体没有中文字形，必须随包带一份
+          # Kivy 默认字体没有中文字形，必须随包带一份（8MB 左右）
+          ok=0
           for url in \
-            "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/OTF/SimplifiedChinese/NotoSansSC-Regular.otf" \
-            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansSC-Regular.otf" ; do
+            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf" \
+            "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf" ; do
             echo "try $url"
-            if curl -fL --retry 3 --max-time 180 -o android/assets/NotoSansSC-Regular.otf "$url"; then break; fi
+            if curl -fL --retry 3 --max-time 300 -o android/assets/NotoSansSC-Regular.otf "$url"; then ok=1; break; fi
           done
+          if [ "$ok" != "1" ]; then
+            echo "下载失败，改用系统字体包"
+            sudo apt-get install -y fonts-wqy-microhei
+            cp /usr/share/fonts/truetype/wqy/wqy-microhei.ttc android/assets/NotoSansSC-Regular.ttc
+          fi
           ls -l android/assets/
-          test "$(stat -c%s android/assets/NotoSansSC-Regular.otf)" -gt 1000000 \
-            || { echo "::error::CJK 字体下载失败"; exit 1; }
+          test -n "$(find android/assets -type f -size +1M)" || { echo "::error::中文字体缺失"; exit 1; }
 
       - name: Syntax check
         run: python3 -m py_compile android/main.py android/fanqie_all.py
@@ -78,8 +84,11 @@ jobs:
         env:
           ACCEPT_SDK_LICENSE: "1"
         run: |
+          set -o pipefail
           export PATH="$HOME/.local/bin:$PATH"
-          yes 2>/dev/null | buildozer -v android debug 2>&1 | tail -120
+          yes 2>/dev/null | buildozer -v android debug 2>&1 | tee /tmp/buildozer.log | tail -60
+          echo "buildozer exit=$?"
+          ls -lh bin/ || true
 
       - name: Verify apk
         run: |
