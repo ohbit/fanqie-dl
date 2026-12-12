@@ -1,0 +1,98 @@
+name: android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "fanqie_all.py"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: arm64-v8a debug apk
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git zip unzip autoconf automake libtool pkg-config \
+            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 \
+            cmake libffi-dev libssl-dev python3-pip python3-venv \
+            libltdl-dev ccache
+
+      - name: Install buildozer
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install "buildozer==1.5.0" "cython==0.29.36" "virtualenv"
+
+      - name: Stage sources
+        run: |
+          cp fanqie_all.py android/fanqie_all.py
+          mkdir -p android/assets
+          # Kivy 默认字体没有中文字形，必须随包带一份
+          for url in \
+            "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/OTF/SimplifiedChinese/NotoSansSC-Regular.otf" \
+            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansSC-Regular.otf" ; do
+            echo "try $url"
+            if curl -fL --retry 3 --max-time 180 -o android/assets/NotoSansSC-Regular.otf "$url"; then break; fi
+          done
+          ls -l android/assets/
+          test "$(stat -c%s android/assets/NotoSansSC-Regular.otf)" -gt 1000000 \
+            || { echo "::error::CJK 字体下载失败"; exit 1; }
+
+      - name: Syntax check
+        run: python3 -m py_compile android/main.py android/fanqie_all.py
+
+      - name: Cache buildozer global
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            ~/.cache/pip
+          key: buildozer-${{ runner.os }}-${{ hashFiles('android/buildozer.spec') }}
+          restore-keys: buildozer-${{ runner.os }}-
+
+      - name: Cache buildozer local
+        uses: actions/cache@v4
+        with:
+          path: android/.buildozer
+          key: buildozer-local-${{ runner.os }}-${{ hashFiles('android/buildozer.spec') }}-${{ github.run_id }}
+          restore-keys: buildozer-local-${{ runner.os }}-${{ hashFiles('android/buildozer.spec') }}-
+
+      - name: buildozer android debug
+        working-directory: android
+        env:
+          ACCEPT_SDK_LICENSE: "1"
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          yes 2>/dev/null | buildozer -v android debug 2>&1 | tail -120
+
+      - name: Verify apk
+        run: |
+          set -euo pipefail
+          APK=$(ls android/bin/*.apk | head -1)
+          echo "APK=$APK"
+          ls -lh "$APK"
+          unzip -l "$APK" | grep -E "libpython|lib/arm64-v8a" | head -10
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libpython" || { echo "::error::apk 缺少 arm64 libpython"; exit 1; }
+
+      - name: Upload apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: fanqie-android-arm64
+          path: android/bin/*.apk
+          if-no-files-found: error

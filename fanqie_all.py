@@ -1234,7 +1234,13 @@ def sign_post(path, pairs, now_millis, device_id, version_name, body, entropy=No
 #       · 解密顺序      base64 → 前 16 字节是 IV → AES-CBC → PKCS7 去填充
 #                       → 若首两字节 1f 8b 再 gunzip → HTML 转纯文本
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    # PyInstaller onefile：__file__ 指向解包用的临时目录（每次运行都会重建、退出即删），
+    # 直接拿它当工作目录会让 devices.json / 下载结果全部丢失。
+    # 冻结态一律以可执行文件所在目录为准。
+    HERE = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _writable_dir():

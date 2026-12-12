@@ -9,3 +9,8 @@ profile.json
 settings.json
 run.lock
 out/
+
+android/fanqie_all.py
+android/bin/
+android/.buildozer/
+android/assets/
