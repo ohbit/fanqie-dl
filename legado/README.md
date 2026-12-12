@@ -1,169 +1,139 @@
 # 在「开源阅读」(Legado) 里读番茄
 
 不用改 App 源码——Legado 的书源机制就是为这种集成准备的。但番茄正文接口现在是
-**5 签名 + 每设备 AES 密钥**，在书源的 JS 里手写 gorgon/helios/medusa/khronos 基本不现实，
-所以走「自建网关」：把已跑通的 `server.py` 当后端，书源只写几个简单的 JSON 取值。
+**5 签名（x-gorgon / x-helios / x-medusa / x-khronos / x-argus+ladon）+ 每设备 AES 密钥**，
+在书源的 Rhino JS 里手写这套签名不现实，所以走「本地网关」：
 
 ```
-阅读 App ──HTTP──> server.py（本机 / 局域网 / Termux）
-                      └─ 设备注册 + 5 签名 + AES 解密 ──> 番茄接口
+阅读 App ──HTTP──> server.py（电脑 / Termux）
+                      └─ 设备池 + 5 签名 + 正文解密 ──> 番茄接口
 ```
 
-好处是反爬逻辑只有一份：上游再改签名，只更新网关，书源和 App 都不用动。
+读 App 只当阅读器，番茄的反爬集中在网关一处：上游一改签名，只更新网关，书源不用动。
+
+---
 
 ## 1. 起网关
 
-电脑上（只用标准库，无第三方包）：
+电脑（systemd 用户服务，开机自启）：
 
 ```bash
-python3 server.py --port 8770
+systemctl --user start fanqie-bridge     # 本地 8787
+systemctl --user start fanqie-tunnel     # 公网隧道（可选）
 ```
 
-手机上（省得开电脑，Termux 里同样能跑）：
+不想装服务就直接跑（会自动生成 `.bridge-env` 口令）：
+
+```bash
+./serve.sh            # 本地 + 公网隧道
+./serve.sh --local    # 只本地
+./serve.sh --stop
+```
+
+手机上（Termux，最省事的内网方案）：
 
 ```bash
 pkg install python
-python3 server.py --port 8770
+FANQIE_TOKEN=your-token python3 server.py --port 8787
 ```
 
-装成开机自启（Linux，用户级服务，本机已在用这种）：
+> 设备注册域名 `log5-applog-lq.fqnovel.com` 常被 AdGuard/本地 DNS 拦成 0.0.0.0，
+> 启动时补 `FANQIE_REG_IP=98.96.242.53` 可绕过（服务端也会自动 DoH 解析兜底）。
+
+## 2. 导入书源（一条地址搞定）
+
+阅读 → 我的 → 书源管理 → 右上角 → **网络导入**，填：
+
+```
+http://<电脑IP>:8787/t/<口令>/source.json      家里 WiFi
+https://<隧道域名>/t/<口令>/source.json        内外网通用
+```
+
+`/source.json` 返回的书源里 `bookSourceUrl` 已按当前请求地址填好，**口令自动写进 `header`
+（`X-FQ-Token`）**，不用手改任何规则。
+
+当前口令在 `.bridge-env` 里，当前地址在 `.bridge-url` 里：
 
 ```bash
-cp legado/fanqie-gateway.service ~/.config/systemd/user/   # 先改里面的路径
-systemctl --user daemon-reload && systemctl --user enable --now fanqie-gateway
-loginctl enable-linger $USER    # 不登录也随开机启动
+cat .bridge-url        # 例：https://xxx.trycloudflare.com/t/amf679wowir4o566qx
 ```
-
-自检：浏览器打开 `http://<网关IP>:8770/`，能看到设备池数量就是通了；
-或者 `curl http://127.0.0.1:8770/health`。
-
-## 2. 导入书源
-
-**一条链接搞定**：Legado → 我的 → 书源管理 → 右上角 ⋮ → **网络导入** → 粘贴
-
-```
-http://<网关IP>:8770/source.json
-```
-
-网关会把这个地址自动写进书源的 `bookSourceUrl`，不用手改 IP。
-
-也可以本地导入 `legado/fanqie.json`，导入后把里面的 `bookSourceUrl` 改成网关地址。
 
 ## 3. 接口
 
+全部 GET，返回 JSON，`/t/<口令>/` 前缀或 `X-FQ-Token` 头二者其一：
+
 | 路径 | 说明 |
 |---|---|
-| `/search?query=关键词` | 搜索，`{"data":{"books":[...]}}`（上游硬限制 10 条，忽略分页） |
-| `/book?book_id=<bid>` | 详情（签名版 multi-detail） |
-| `/toc?book_id=<bid>` | 目录，每章自带绝对 `url`，10 分钟缓存 |
-| `/content?book_id=<bid>&item_id=<iid>` | 正文，`{"content":"..."}`，内存缓存最近 400 章 |
-| `/source.json` | 书源 JSON，`bookSourceUrl` 自动填当前访问地址 |
-| `/health` | 设备数 / 运行时长 / 请求计数 |
+| `/search?query=关键词` | 搜索，`$.data.books[*]` |
+| `/book?book_id=<id>` | 详情，`$.name` / `$.tocUrl` |
+| `/toc?book_id=<id>` | 目录，章节自带绝对 `url` |
+| `/content?book_id=<id>&item_id=<id>` | 正文，`$.content` |
+| `/source.json` | 书源 JSON（地址自动填） |
+| `/health` | 设备数 / 运行时长 / 调用统计 |
 
-## 4. 设备注册域名被拦怎么办
+---
 
-注册只打一个域名 `log5-applog-lq.fqnovel.com`，它经常被去广告规则
-（AdGuard 的 `-applog*.fqnovel.com`）解析成 `0.0.0.0`，表现是注册一直失败、`device_id=0`。
+## 4. 外网访问（不在家里 WiFi 时）
 
-网关启动时会自己用 DoH 取一次真实 A 记录，**在进程内把该域名钉住**，不改系统 DNS、
-不改路由器。想手动指定就加 `--reg-ip <ip>`（或环境变量 `FANQIE_REG_IP`），
-想完全关闭这个行为就设 `FANQIE_NO_DNS_PIN=1`。
+**先说结论：端口映射这条路走不通。** 实测主路由（192.168.80.1）的 WAN 地址是
+`192.168.99.2` —— 上级还有一层 NAT（光猫/小区宽带），加上全屋出口又挂了 passwall2 旁路由，
+所以没有可映射的公网 IPv4，DDNS + 端口转发无从谈起。必须走「穿透」或「有公网 IP 的机器」。
+
+### 4.1 Cloudflare 快速隧道（现在用的，零成本）
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:8787 --protocol http2
+```
+
+- 不用账号、不用域名，20 秒给出 `https://<随机名>.trycloudflare.com`。
+- **地址每次重启都变**：变了在阅读里重新网络导入一次 `/source.json` 即可（书源地址是自动填的）。
+- 本机出口被代理劫持时 QUIC 会不稳，务必加 `--protocol http2`（走 TCP 443）。
+- 服务化：`fanqie-tunnel.service`（`Restart=always`），日志 `/tmp/cf-tunnel.log`。
+
+### 4.2 换成固定域名（有域名就走这条，10 分钟）
+
+前提：**有一个域名，且 NS 托管在 Cloudflare（免费套餐够）**。
+
+```bash
+cloudflared tunnel login                       # 浏览器授权，写 ~/.cloudflared/cert.pem
+cloudflared tunnel create fanqie               # 生成隧道凭据 json
+cloudflared tunnel route dns fanqie fanqie.你的域名.com
+cat > ~/.cloudflared/config.yml <<'YML'
+tunnel: fanqie
+credentials-file: /home/ohbit/.cloudflared/<隧道ID>.json
+ingress:
+  - hostname: fanqie.你的域名.com
+    service: http://127.0.0.1:8787
+  - service: http_status:404
+YML
+cloudflared tunnel run fanqie                  # 或写成 systemd 服务
+```
+
+之后地址固定为 `https://fanqie.你的域名.com`，重启不变；还能在 Cloudflare Access 上加一层登录。
+
+### 4.3 Tailscale / ZeroTier（不想把服务暴露到公网）
+
+两端装客户端，手机用 `http://100.x.y.z:8787/t/<口令>/source.json`，地址永久固定、不经过公网暴露。
+缺点：手机得常驻一个 VPN 客户端；国内 4G 下偶尔要靠自建 DERP 中转。
+
+### 4.4 便宜 VPS（顺带还能干别的）
+
+一台 $25/年 的机器上直接跑 `server.py`（或家里跑、frp 回源）。国内可达性最好、地址固定，
+番茄接口从境外 IP 走也没触发风控（本机现在就是经东京出口在跑）。代价是要花钱、要维护。
+
+| 方案 | 成本 | 地址稳定 | 暴露面 | 适合 |
+|---|---|---|---|---|
+| 快速隧道（现用） | 0 | ✗ 重启变 | 随机域名，有口令 | 先用着 |
+| 命名隧道 | 0（需域名） | ✓ | 固定域名 + 可选 Access | 有域名 |
+| Tailscale | 0 | ✓ | 不暴露公网 | 只自己用 |
+| VPS | ~$25/年 | ✓ | 公网 IP | 想一劳永逸 |
+
+---
 
 ## 限制
 
-- 付费 / 锁定章节拿不到（目录里标 🔒），阅读里表现为该章正文报错，属正常。
-- 番茄限流时 `/content` 会稍慢（设备池在换设备 / 补注册），阅读里重试即可。
-- 正文在服务端串行取（设备池非线程安全），整本缓存会慢一些，实测单章 0.7~1.5 秒。
-- 封面是 `.heic`（番茄 CDN 不给 jpeg），Android 8+ 可解，个别旧机型可能空白。
-
-## 5. 外网访问（不在家也能读）
-
-先要接受一个事实：家宽没有公网 IPv4（光猫/NAT 后面，再叠一层旁路由），也没有全局 IPv6，
-所以**端口映射这条路走不通**，只能靠「反向隧道」——由家里的机器主动连出去。
-
-### 方案 A：Cloudflare 快速隧道（仓库已带脚本，零成本、免域名）
-
-```bash
-./serve.sh            # 起网关 + 隧道，一条命令
-# 或分开：
-./serve.sh --local    # 只起网关
-bash tunnel.sh        # 起隧道（前台常驻）
-```
-
-拿到形如 `https://xxxx-yyyy.trycloudflare.com/t/<口令>` 的地址，书源**网络导入**
-`<该地址>/source.json` 即可；`/source.json` 会自动把 `bookSourceUrl` 和请求头
-（`X-FQ-Token`）写好，不用手改。
-
-装成开机自启：
-
-```bash
-cp deploy/fanqie-bridge.service deploy/fanqie-tunnel.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now fanqie-bridge fanqie-tunnel
-loginctl enable-linger $USER
-```
-
-**两个必须知道的坑**（都在脚本里处理了）：
-
-1. **出口 IP 是共享的**。家里所有 TCP/UDP 都被旁路由 passwall2 劫持到境外节点，
-   `trycloudflare.com` 按 IP 限流，会直接回 `429 Tunnelstore request failed`。
-   所以要放行 Cloudflare 隧道专用网段，让隧道从家宽**直连**：
-   ```bash
-   scp cftunnel-bypass.sh root@<网关>:/root/ && ssh root@<网关> \
-     '(crontab -l; echo "*/5 * * * * /root/cftunnel-bypass.sh >/dev/null 2>&1") | crontab -'
-   ```
-   `cftunnel-bypass.sh` 是幂等的：passwall2 重启会重建 nft 表，cron 每 5 分钟补回。
-2. **UDP 被 tproxy 打断**。cloudflared 默认走 QUIC(7844)，经透明代理会
-   `CRYPTO_ERROR ... no application protocol`；放行网段后 QUIC 可用，若仍失败就加
-   `--protocol http2` 走 TCP 443。
-
-**缺点**：快速隧道的域名每次重启都变（地址写在 `.bridge-url`），变了要把书源地址改一次。
-要固定地址见方案 B / C。
-
-### 方案 B：自有域名 + Cloudflare 命名隧道（地址固定，免费）
-
-域名托管到 Cloudflare 后：
-
-```bash
-cloudflared tunnel login
-cloudflared tunnel create fanqie
-cloudflared tunnel route dns fanqie fanqie.你的域名.com
-# ~/.cloudflared/config.yml
-#   tunnel: <tunnel-id>
-#   credentials-file: /home/<user>/.cloudflared/<tunnel-id>.json
-#   ingress:
-#     - hostname: fanqie.你的域名.com
-#       service: http://127.0.0.1:8787
-#     - service: http_status:404
-systemctl --user enable --now cloudflared   # 或 cloudflared service install
-```
-
-之后书源地址永远是 `https://fanqie.你的域名.com/t/<口令>`。
-
-### 方案 C：VPS + frp（要独立于 Cloudflare，或想给别的服务复用）
-
-frps 放 VPS，frpc 放家里（同样需要放行 VPS IP 直连，别让 frp 走代理，
-否则等于绕一圈还更慢）：
-
-```ini
-# frpc.ini
-[fanqie]
-type = tcp
-local_ip = 127.0.0.1
-local_port = 8787
-remote_port = 8787
-```
-
-书源地址 `http://<VPS_IP>:8787/t/<口令>`。
-
-### 方案 D：手机自己跑（最省事，压根不需要外网）
-
-阅读和网关在同一台手机上时，跑 Termux 版网关，书源地址填
-`http://127.0.0.1:8787/t/<口令>`——在家在外都能用，不依赖家里电脑开机，
-也不受隧道地址变动影响。代价是手机要常驻一个 Python 进程（耗电、需保活）。
-
-### 安全提醒
-
-网关一旦对公网开放，**必须带口令**（`FANQIE_TOKEN` / `--token`）。没有口令时
-任何人都能拿你的设备池刷番茄接口，风控封的是你的设备。隧道地址虽然随机，
-但会出现在 Cloudflare 日志、也可能被扫到，别当密码用。
+- 付费/锁定章节拿不到，阅读里显示为空或报错属正常。
+- 番茄限流时 `/content` 可能返回 502（设备池冷却），阅读里重试即可，服务端会自动补注册设备。
+- 正文在服务端串行取（并发容易触发风控），整本批量缓存会慢。
+- 公网地址等于一枚「免费番茄代理」的钥匙，口令别外传；觉得泄露了就改 `.bridge-env` 里的
+  `FANQIE_TOKEN` 并重启，然后重新导入一次书源。
