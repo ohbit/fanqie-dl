@@ -1,0 +1,42 @@
+{
+  "bookSourceComment": "配合 fanqie-dl 仓库的 server.py 使用：先在电脑/Termux 上启动 python3 server.py --port 8787，再把本文件里的 IP 改成那台机器的局域网地址（同一 WiFi 下）。",
+  "bookSourceGroup": "自建中转",
+  "bookSourceName": "番茄小说（本地中转）",
+  "bookSourceType": 0,
+  "bookSourceUrl": "http://192.168.80.203:8787",
+  "customOrder": 0,
+  "enabled": true,
+  "enabledExplore": false,
+  "exploreUrl": "",
+  "header": "",
+  "loginUrl": "",
+  "respondTime": 180000,
+  "ruleBookInfo": {
+    "author": "$.author",
+    "coverUrl": "$.cover",
+    "intro": "$.abstract",
+    "kind": "$.status",
+    "name": "$.name",
+    "tocUrl": "$.tocUrl"
+  },
+  "ruleContent": {
+    "content": "$.content"
+  },
+  "ruleExplore": {},
+  "ruleSearch": {
+    "author": "$.author",
+    "bookList": "$.books[*]",
+    "bookUrl": "$.url",
+    "coverUrl": "$.cover",
+    "intro": "$.abstract",
+    "kind": "$.status",
+    "name": "$.name"
+  },
+  "ruleToc": {
+    "chapterList": "$.chapters[*]",
+    "chapterName": "$.title",
+    "chapterUrl": "$.url"
+  },
+  "searchUrl": "/search?kw={{key}}&limit=10",
+  "weight": 0
+}
