@@ -61,6 +61,18 @@ python3 server.py --port 8770
 书源与详细步骤见 [`legado/README.md`](legado/README.md)。上游再改签名时只需更新网关，
 书源不用重装。
 
+## 网关放在哪（选项与取舍）
+
+| 位置 | 说明 | 何时用 |
+|---|---|---|
+| 电脑 | `systemctl --user start fanqie-bridge` + `fanqie-tunnel`（见 `deploy/`） | 家里有常开的机器，全家共用 |
+| **手机本地** | Termux / Magisk 模块，阅读连 `127.0.0.1`，**不需要任何隧道** | 出门在外也要读，且不想依赖家里网络 |
+| 路由器 | Entware python3 起 procd 服务，全家共用、最省电 | iStoreOS 之类能装 python 的网关 |
+| VPS | 直接跑 `server.py` 或 frp 回源，地址固定 | 想一劳永逸、还想要固定域名 |
+
+手机端的具体做法（Termux 一键脚本、Magisk 模块、proot、自建 APK 的工程量）见
+[`phone/README.md`](phone/README.md)。
+
 ## 已知限制
 
 - 付费 / 锁定章节匿名设备取不到，会自动跳过（和官方版一致）。

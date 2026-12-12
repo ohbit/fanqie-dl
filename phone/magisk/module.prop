@@ -1,0 +1,6 @@
+id=fanqie-gw
+name=番茄网关 (Legado 后端)
+version=v1.0
+versionCode=1
+author=ohbit
+description=开机常驻 server.py（127.0.0.1:8787），复用 Termux 的 python3；不受 phantom 进程杀手影响。使用前把 server.py/fanqie_all.py 和 .bridge-env 放到 /data/adb/fanqie-gw/
